@@ -3,6 +3,7 @@ export interface Vp6Configuration {
   configured: boolean;
   schemaName: string | null;
   branchId?: number | null;
+  branchIds?: number[] | null;
   complete: boolean;
   enabled: boolean;
   createdAt?: string | null;
@@ -41,11 +42,12 @@ export const configurationStatus = (value: Vp6Configuration) =>
 export const branchLabel = (branch: Branch) =>
   branch.label || [branch.codigo, branch.nome].filter(Boolean).join(" — ") || String(branch.id);
 
-export interface Vp6Draft { schemaName: string; branchId: number | null; enabled: boolean }
-export function canSaveConfiguration(config: Vp6Configuration, draft: Vp6Draft) {
-  if (!draft.schemaName) return false;
-  const preservesLink = config.configured && draft.schemaName === config.schemaName && draft.branchId === (config.branchId ?? null);
-  return (preservesLink && !draft.enabled) || (draft.branchId != null && draft.branchId > 0);
+export const configurationBranchIds = (config: Vp6Configuration): number[] =>
+  config.branchIds ?? (config.branchId != null ? [config.branchId] : []);
+
+export interface Vp6Draft { schemaName: string; branchIds: number[]; enabled: boolean }
+export function canSaveConfiguration(draft: Vp6Draft) {
+  return !!draft.schemaName.trim() && draft.branchIds.every(id => Number.isInteger(id) && id > 0);
 }
 
 export const problemMessages: Record<string, string> = {
@@ -98,7 +100,7 @@ export function createVp6Api(request: Vp6Request) {
       request<BranchPage>(id, "/branches", signal, "GET", undefined, { schemaName, page, page_size: 1000 }), signal),
     test: (id: number, schemaName: string, signal: AbortSignal) => request<ConnectionTest>(id, "/test", signal, "POST", { schemaName }),
     save: (id: number, draft: Vp6Draft, signal: AbortSignal) => request<Vp6Configuration>(id, "", signal, "PUT", {
-      schemaName: draft.schemaName, branchId: draft.branchId, enabled: draft.enabled,
+      schemaName: draft.schemaName, branchIds: draft.branchIds, enabled: draft.enabled,
     }),
   };
 }

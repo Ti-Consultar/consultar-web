@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert, Autocomplete, Box, Button, Card, CardActionArea, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, Switch, TextField, Typography } from "@mui/material";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import SyncAltOutlinedIcon from "@mui/icons-material/SyncAltOutlined";
+import vp6Logo from "../../assets/images/integrations/vp6-logo.png";
 import { toast } from "sonner";
 import { MainTemplate } from "../../components/AppLayout";
 import { useAccountPlanId } from "../../utils/hooks/useAccountPlanId";
@@ -12,7 +13,7 @@ import { getDropdownNavigation } from "../../services/apis/routes/companies.serv
 import CompanyNavigationDropdown from "../../components/Inputs/CompanyNavigationDropdown";
 import type { CompanyResponse } from "../../types/companyDropdown";
 import { vp6Api } from "../../services/apis/routes/vp6.service";
-import { branchLabel, canSaveConfiguration, configurationStatus, hasEditPermission, integrationError } from "./vp6";
+import { branchLabel, canSaveConfiguration, configurationBranchIds, configurationStatus, hasEditPermission, integrationError } from "./vp6";
 import type { Branch, ConnectionTest, Organization, Vp6Configuration } from "./vp6";
 import { MainContainer, Title } from "../Params/styles";
 import { useUnsavedChanges } from "./useUnsavedChanges";
@@ -22,7 +23,8 @@ function Vp6Modal({ config, name, editable, onClose, onSaved }: {
   onClose: () => void; onSaved: (config: Vp6Configuration) => void;
 }) {
   const [schema, setSchema] = useState(config.schemaName ?? "");
-  const [branchId, setBranchId] = useState(config.branchId ?? null);
+  const persistedBranchIds = configurationBranchIds(config);
+  const [branchIds, setBranchIds] = useState<number[]>(persistedBranchIds);
   const [enabled, setEnabled] = useState(config.enabled);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -36,8 +38,8 @@ function Vp6Modal({ config, name, editable, onClose, onSaved }: {
   const [test, setTest] = useState<ConnectionTest | null>(null);
   const [busy, setBusy] = useState<"test" | "save" | null>(null);
   const action = useRef<AbortController | null>(null);
-  const dirty = schema !== (config.schemaName ?? "") || branchId !== (config.branchId ?? null) || enabled !== config.enabled;
-  const validDraft = canSaveConfiguration(config, { schemaName: schema, branchId, enabled });
+  const dirty = schema !== (config.schemaName ?? "") || (branchIds.length !== persistedBranchIds.length || branchIds.some(id => !persistedBranchIds.includes(id))) || enabled !== config.enabled;
+  const validDraft = canSaveConfiguration({ schemaName: schema, branchIds, enabled });
   useUnsavedChanges(dirty, busy === "save");
 
   useEffect(() => () => action.current?.abort(), []);
@@ -70,7 +72,7 @@ function Vp6Modal({ config, name, editable, onClose, onSaved }: {
   const changeSchema = (value: string) => {
     if (value === schema) return;
     action.current?.abort(); action.current = null; setBusy(null);
-    setSchema(value); setBranchId(null); setBranches([]); setTest(null); setActionError("");
+    setSchema(value); setBranchIds([]); setBranches([]); setTest(null); setActionError("");
   };
   const run = async (kind: "test" | "save") => {
     if (action.current || !editable || (kind === "save" && !validDraft)) return;
@@ -82,7 +84,7 @@ function Vp6Modal({ config, name, editable, onClose, onSaved }: {
         const result = await vp6Api.test(config.accountPlanId, schema, controller.signal);
         if (!controller.signal.aborted) setTest(result);
       } else {
-        const result = await vp6Api.save(config.accountPlanId, { schemaName: schema, branchId, enabled }, controller.signal);
+        const result = await vp6Api.save(config.accountPlanId, { schemaName: schema, branchIds, enabled }, controller.signal);
         if (result.accountPlanId !== config.accountPlanId) throw new Error("A resposta não pertence ao escopo selecionado.");
         if (!controller.signal.aborted) { onSaved(result); toast.success("Configuração VP6 salva com sucesso."); }
       }
@@ -91,13 +93,12 @@ function Vp6Modal({ config, name, editable, onClose, onSaved }: {
     } finally { if (!controller.signal.aborted) { action.current = null; setBusy(null); } }
   };
   const organization = organizations.find(item => item.schemaName === schema) ?? (schema ? { schemaName: schema, name: schema } : null);
-  const branch = branches.find(item => item.id === branchId) ?? (branchId != null ? { id: branchId, label: `Filial ${branchId}` } : null);
+  const selectedBranches = branchIds.map(id => branches.find(item => item.id === id) ?? { id, label: `Filial ${id}` });
   return <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby="vp6-title">
     <DialogTitle id="vp6-title">Integração VP6</DialogTitle>
     <DialogContent dividers><Stack spacing={3}>
-      <Box><Typography variant="subtitle2">Empresa ou escopo MRP</Typography><Typography>{name}</Typography></Box>
+      <Box><Typography variant="inherit">Empresa ou escopo MRP</Typography><Typography>{name}</Typography></Box>
       {!editable && <Alert severity="info">Você pode consultar a configuração persistida. A edição exige permissão no escopo.</Alert>}
-      {config.configured && config.branchId == null && <Alert severity="warning">Selecione uma filial VP6 para concluir a configuração.</Alert>}
       <Autocomplete options={organizations} value={organization} loading={orgLoading} disabled={!editable || busy === "save"}
         getOptionLabel={item => item.name} isOptionEqualToValue={(a, b) => a.schemaName === b.schemaName}
         filterOptions={(items, state) => items.filter(item => `${item.name} ${item.schemaName}`.toLocaleLowerCase().includes(state.inputValue.toLocaleLowerCase()))}
@@ -107,18 +108,18 @@ function Vp6Modal({ config, name, editable, onClose, onSaved }: {
         renderInput={params => <TextField {...params} label="Empresa na VP6" helperText={schema || "Selecione a empresa na VP6."} />} />
       {orgLoading && <Stack direction="row" spacing={1}><CircularProgress size={18} /><Typography>Carregando empresas…</Typography></Stack>}
       {editable && (orgError || (!orgLoading && !organizations.length)) && <Alert severity={orgError ? "error" : "info"} action={<Button onClick={() => setRetryOrganizations(n => n + 1)}>Tentar novamente</Button>}>{orgError || "Nenhuma organização disponível."}</Alert>}
-      <Autocomplete options={branches} value={branch} loading={branchLoading} disabled={!editable || !schema || branchLoading || !!branchError || busy === "save"}
+      <Autocomplete multiple disableCloseOnSelect options={branches} value={selectedBranches} loading={branchLoading} disabled={!editable || !schema || branchLoading || !!branchError || busy === "save"}
         getOptionLabel={branchLabel} isOptionEqualToValue={(a, b) => a.id === b.id}
-        onChange={(_, value) => { setBranchId(value?.id ?? null); setTest(null); }} noOptionsText="Nenhuma filial disponível"
-        renderInput={params => <TextField {...params} label="Filial na VP6" helperText={!schema ? "Selecione uma empresa na VP6 para carregar as filiais." : "Selecione a filial que será vinculada ao MRP."} />} />
+        onChange={(_, value) => { setBranchIds(value.map(item => item.id)); setTest(null); }} noOptionsText="Nenhuma filial disponível"
+        renderInput={params => <TextField {...params} label="Filiais" />} />
       {branchLoading && <Stack direction="row" spacing={1}><CircularProgress size={18} /><Typography>Carregando filiais…</Typography></Stack>}
       {branchError && <Alert severity="error" action={<Button onClick={() => setRetryBranches(n => n + 1)}>Tentar novamente</Button>}>{branchError}</Alert>}
-      {editable && !!schema && !branchLoading && !branchError && (!branches.length || (schema === config.schemaName && config.branchId != null && !branches.some(item => item.id === config.branchId))) && <Alert severity="warning">{!branches.length ? "Nenhuma filial disponível." : "A filial persistida não está disponível. Nenhuma substituição foi selecionada."}</Alert>}
-      <Box><FormControlLabel control={<Switch checked={enabled} disabled={!editable || busy === "save"} onChange={(_, value) => setEnabled(value)} />} label="Habilitar integração" /><Typography variant="body2" color="text.secondary">Habilitar a configuração não importa dados.</Typography></Box>
+      {editable && !!schema && !branchLoading && !branchError && (!branches.length || (schema === config.schemaName && persistedBranchIds.some(id => !branches.some(item => item.id === id)))) && <Alert severity="warning">{!branches.length ? "Nenhuma filial disponível." : "Uma ou mais filiais salvas não estão disponíveis. A seleção foi mantida."}</Alert>}
+      <Box><FormControlLabel control={<Switch checked={enabled} disabled={!editable || busy === "save"} onChange={(_, value) => setEnabled(value)} />} label="Habilitar integração" /></Box>
       {editable && <Button variant="outlined" disabled={!schema || !!busy} onClick={() => void run("test")}>{busy === "test" ? "Testando conexão…" : "Testar conexão"}</Button>}
       {test && <Alert severity={test.success ? "success" : "error"}><Typography>{test.message}</Typography><Typography variant="caption">{new Date(test.checkedAt).toLocaleString("pt-BR")} · {test.versionsCount} versões</Typography></Alert>}
       {actionError && <Alert severity="error">{actionError}</Alert>}
-      {editable && <Typography variant="body2" color="text.secondary">O teste verifica o acesso à empresa VP6. A filial será validada ao salvar.</Typography>}
+      {editable && <Typography variant="body2" color="text.secondary">O teste verifica o acesso à empresa VP6. As filiais selecionadas serão validadas ao salvar.</Typography>}
     </Stack></DialogContent>
     <DialogActions sx={{ flexWrap: "wrap", gap: 1, p: 2 }}><Button onClick={close} disabled={busy === "save"}>Cancelar</Button><Button variant="contained" disabled={!editable || !!busy || !validDraft || !dirty} onClick={() => void run("save")}>{busy === "save" ? "Salvando…" : "Salvar configuração"}</Button></DialogActions>
   </Dialog>;
@@ -145,14 +146,30 @@ function IntegrationScope({ id, name, scopeEditable }: { id: number; name: strin
   }, [id, retry]);
   return <>
     <Typography sx={{ mb: 3 }}>Escopo MRP: {name}</Typography>
-    <Card variant="outlined" sx={{ maxWidth: 480, borderColor: "var(--neutral-200)" }}><CardContent><Stack spacing={2}>
-      <CardActionArea disabled={loading || !!error || !config} onClick={() => setOpen(true)} aria-label="Abrir integração VP6"><Stack spacing={2}>
-        <Stack direction="row" spacing={1} alignItems="center"><ExtensionOutlinedIcon color="primary" /><Typography variant="h6">VP6</Typography></Stack>
-        <Typography color="text.secondary">Configure o vínculo do MRP com a empresa e a filial na VP6.</Typography>
-      </Stack></CardActionArea>
-      {loading ? <CircularProgress size={24} aria-label="Carregando configuração" /> : error ? <Alert severity="error" action={<Button onClick={() => setRetry(n => n + 1)}>Tentar novamente</Button>}>{error}</Alert> : config && <Chip label={configurationStatus(config)} sx={{ alignSelf: "flex-start" }} />}
-      <Button variant="outlined" disabled={loading || !!error || !config} onClick={() => setOpen(true)}>{config?.configured ? "Gerenciar" : "Configurar"}</Button>
-    </Stack></CardContent></Card>
+    <Card variant="outlined" sx={{ width: "100%", maxWidth: 560, borderColor: "var(--neutral-200)", borderRadius: 3, boxShadow: "0 2px 8px rgba(16, 24, 40, 0.04)", overflow: "hidden" }}>
+      <CardActionArea disabled={loading || !!error || !config} onClick={() => setOpen(true)} aria-label="Abrir integração VP6">
+        <CardContent sx={{ p: { xs: 2.5, sm: 3 }, "&:last-child": { pb: { xs: 2.5, sm: 3 } } }}>
+          <Stack direction="row" spacing={2} alignItems="flex-start">
+            <Box sx={{ width: 80, height: 64, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid", borderColor: "divider", borderRadius: 2, bgcolor: "#fff", boxShadow: "0 1px 3px rgba(16, 24, 40, 0.06)" }}>
+              <Box component="img" src={vp6Logo} alt="VP6" sx={{ width: 64, height: 40, objectFit: "contain" }} />
+            </Box>
+            <Stack spacing={1.25} sx={{ flex: 1, minWidth: 0 }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+                <Typography variant="h6" sx={{ fontWeight: 600, lineHeight: 1.4 }}>VP6</Typography>
+                {!loading && !error && config && <Chip size="small" label={configurationStatus(config)} color={config.configured && config.complete && config.enabled ? "success" : "default"} variant="outlined" sx={{ fontSize: 12 }} />}
+              </Stack>
+              <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>Integra DRE orçamentária a empresa do MRP.</Typography>
+            </Stack>
+          </Stack>
+        </CardContent>
+      </CardActionArea>
+      <Box sx={{ borderTop: "1px solid", borderColor: "divider", px: { xs: 2.5, sm: 3 }, py: 2 }}>
+        <Stack spacing={2} alignItems="flex-start">
+          {loading ? <CircularProgress size={24} aria-label="Carregando configuração" /> : error ? <Alert severity="error" sx={{ width: "100%", boxSizing: "border-box" }} action={<Button onClick={() => setRetry(n => n + 1)}>Tentar novamente</Button>}>{error}</Alert> : null}
+          <Button variant="outlined" startIcon={<SyncAltOutlinedIcon />} disabled={loading || !!error || !config} onClick={() => setOpen(true)} sx={{ borderColor: "divider", color: "text.primary", borderRadius: 2, px: 2, py: 1, textTransform: "none", fontWeight: 500, boxShadow: "0 1px 3px rgba(16, 24, 40, 0.08)", "&:hover": { borderColor: "text.secondary", bgcolor: "action.hover" } }}>{config?.configured ? "Gerenciar" : "Configurar"}</Button>
+        </Stack>
+      </Box>
+    </Card>
     {open && config && <Vp6Modal config={config} name={name} editable={editable} onClose={() => setOpen(false)} onSaved={value => { setConfig(value); setOpen(false); }} />}
   </>;
 }
@@ -189,12 +206,17 @@ export default function Integrations() {
       .catch(() => { /* Keep the local breadcrumb when hierarchy is unavailable. */ });
     return () => { active = false; };
   }, [groupId, company, subCompanyId, setBreadcrumbs]);
-  return <MainTemplate><MainContainer><Title>Integrações</Title><Typography sx={{ mb: 3 }}>Configure as plataformas conectadas ao MRP.</Typography>
-    {data && <Box sx={{ mb: 2 }}><CompanyNavigationDropdown data={data} selectedId={Number(subCompanyId ?? company ?? groupId)} onChange={({ id, type, parentId }) => {
+  return <MainTemplate><MainContainer><Title>Integrações</Title>
+    {data && <Box sx={{ mb: 2 }}>
+      <Box sx={{maxWidth: "400px"}}>
+      <CompanyNavigationDropdown data={data} selectedId={Number(subCompanyId ?? company ?? groupId)} onChange={({ id, type, parentId }) => {
       const path = type === "group" ? `/grupos/${id}` : type === "filial" ? `/grupos/${groupId}/empresas/${id}` : `/grupos/${groupId}/empresas/${parentId ?? company}/filiais/${id}`;
       navigate(`${path}/integracoes`);
-    }} /></Box>}
+    }} />
+      </Box>
+    </Box>}
     {navigationError && <Alert severity="warning" action={<Button onClick={() => setNavigationRetry(n => n + 1)}>Tentar novamente</Button>}>{navigationError}</Alert>}
     {isLoading ? <CircularProgress size={24} /> : !role ? <Alert severity="warning">Entre no MRP para consultar as integrações.</Alert> : accountPlanId && accountPlanContextKey === key ? <IntegrationScope key={key} id={accountPlanId} name={scopeName || "Escopo selecionado"} scopeEditable={hasEditPermission(selected?.permission.name)} /> : <Alert severity="info">Selecione um escopo com plano de contas para configurar as integrações.</Alert>}
-  </MainContainer></MainTemplate>;
+    </MainContainer>
+  </MainTemplate>;
 }

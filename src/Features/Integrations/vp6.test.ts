@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { branchLabel, canSaveConfiguration, collectBranches, configurationStatus, createVp6Api, hasEditPermission, problemMessages } from "./vp6.ts";
+import { branchLabel, canSaveConfiguration, collectBranches, configurationBranchIds, configurationStatus, createVp6Api, hasEditPermission, problemMessages } from "./vp6.ts";
 import type { BranchPage, Vp6Configuration, Vp6Request } from "./vp6.ts";
 
 const configured: Vp6Configuration = { accountPlanId: 123, configured: true, complete: true, schemaName: "Tenant_A", branchId: 4, enabled: true };
@@ -13,13 +13,20 @@ test("persisted state gives incomplete configuration priority", () => {
   assert.equal(configurationStatus({ ...configured, enabled: false }), "Desabilitada");
 });
 
-test("new links and reactivation require a branch, legacy disable preserves null", () => {
-  const legacy = { ...configured, complete: false, branchId: null };
-  assert.equal(canSaveConfiguration(legacy, { schemaName: "Tenant_A", branchId: null, enabled: false }), true);
-  assert.equal(canSaveConfiguration(legacy, { schemaName: "Tenant_A", branchId: null, enabled: true }), false);
-  assert.equal(canSaveConfiguration({ ...legacy, configured: false }, { schemaName: "Tenant_A", branchId: null, enabled: false }), false);
-  assert.equal(canSaveConfiguration(legacy, { schemaName: "Tenant_B", branchId: null, enabled: false }), false);
-  assert.equal(canSaveConfiguration(configured, { schemaName: "Tenant_A", branchId: 4, enabled: false }), true);
+test("branches are optional for new configurations, tenant changes and reactivation", () => {
+  for (const enabled of [true, false]) {
+    assert.equal(canSaveConfiguration({ schemaName: "Tenant_A", branchIds: [], enabled }), true);
+    assert.equal(canSaveConfiguration({ schemaName: "Tenant_B", branchIds: [4, 5], enabled }), true);
+  }
+  assert.equal(canSaveConfiguration({ schemaName: " ", branchIds: [], enabled: true }), false);
+  assert.equal(canSaveConfiguration({ schemaName: "Tenant_A", branchIds: [0], enabled: true }), false);
+});
+
+test("saved selections prefer branchIds and support legacy single branches", () => {
+  assert.deepEqual(configurationBranchIds({ ...configured, branchIds: [4, 5] }), [4, 5]);
+  assert.deepEqual(configurationBranchIds({ ...configured, branchIds: [] }), []);
+  assert.deepEqual(configurationBranchIds(configured), [4]);
+  assert.deepEqual(configurationBranchIds({ ...configured, branchId: null }), []);
 });
 
 test("all pages load without following external URLs or filtering inactive branches", async () => {
@@ -64,16 +71,16 @@ test("read and test do not save; branches send exact accountPlanId, schema and p
   assert.deepEqual(calls[1][5], { schemaName: "Tenant_A", page: 1, page_size: 1000 });
 });
 
-test("save sends full link, including null for a legacy disable, with no external reads", async () => {
+test("save sends branchIds for multiple selections and an empty selection", async () => {
   const calls: unknown[][] = [];
   const api = createVp6Api(async <T>(...args: Parameters<Vp6Request>) => { calls.push(args); return configured as T; });
   const signal = new AbortController().signal;
-  await api.save(123, { schemaName: "Tenant_A", branchId: 4, enabled: false }, signal);
-  await api.save(123, { schemaName: "Tenant_A", branchId: null, enabled: false }, signal);
+  await api.save(123, { schemaName: "Tenant_A", branchIds: [4, 5], enabled: false }, signal);
+  await api.save(123, { schemaName: "Tenant_A", branchIds: [], enabled: true }, signal);
   assert.equal(calls.length, 2);
   assert.ok(calls.every(call => call[3] === "PUT"));
-  assert.deepEqual(calls[0][4], { schemaName: "Tenant_A", branchId: 4, enabled: false });
-  assert.deepEqual(calls[1][4], { schemaName: "Tenant_A", branchId: null, enabled: false });
+  assert.deepEqual(calls[0][4], { schemaName: "Tenant_A", branchIds: [4, 5], enabled: false });
+  assert.deepEqual(calls[1][4], { schemaName: "Tenant_A", branchIds: [], enabled: true });
 });
 
 test("read-only and unknown scope permissions do not allow editing", () => {
@@ -84,8 +91,8 @@ test("read-only and unknown scope permissions do not allow editing", () => {
 });
 
 test("conflict errors propagate without rewriting the caller's draft", async () => {
-  const draft = { schemaName: "Tenant_A", branchId: 4, enabled: false };
+  const draft = { schemaName: "Tenant_A", branchIds: [4, 5], enabled: false };
   const api = createVp6Api(async () => { throw new Error(problemMessages.AccountPlanVp6Conflict); });
   await assert.rejects(api.save(123, draft, new AbortController().signal), /outro usuário/);
-  assert.deepEqual(draft, { schemaName: "Tenant_A", branchId: 4, enabled: false });
+  assert.deepEqual(draft, { schemaName: "Tenant_A", branchIds: [4, 5], enabled: false });
 });

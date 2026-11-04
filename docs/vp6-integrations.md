@@ -12,12 +12,12 @@ o mesmo plano, conforme a identidade do contrato.
   layout de Params, seletor de escopo, PermissionProvider, MUI e notificações Sonner.
 - A modal utiliza Dialog do MUI para foco, Escape, retorno de foco, rolagem e ações.
 - Cada abertura inicia um formulário a partir do servidor. Cancelar não grava.
-- Trocar schema limpa filial e teste. Requisições são abortadas e respostas antigas
+- Trocar schema limpa as filiais e o teste. Requisições são abortadas e respostas antigas
   são ignoradas. Não há cache nem persistência paralela no navegador.
 - A paginação busca todas as páginas pelo MRP, sem seguir URLs externas.
 - O status usa `configured`, `complete` e `enabled`, nunca o resultado do teste.
 - Desabilitar mantendo o vínculo funciona sem depender das listas externas,
-  inclusive com `branchId: null` em registros antigos.
+  inclusive sem filiais selecionadas. O multiselect é opcional; a seleção vazia envia `branchIds: []`. Configurações antigas com `branchId` continuam sendo lidas.
 - `useUnsavedChanges` protege fechamento/navegação com confirmação nativa e saída
   da página com beforeunload, mantendo BrowserRouter/HashRouter existentes.
 
@@ -31,7 +31,7 @@ Prefixo: `/api/accountplans/{accountPlanId}/integrations/vp6`.
 | GET | `/organizations` | organizações autorizadas |
 | GET | `/branches` | `schemaName`, `page`, `page_size=1000` |
 | POST | `/test` | `{ schemaName }` |
-| PUT | vazio | `{ schemaName, branchId, enabled }`, sempre incluindo branchId |
+| PUT | vazio | `{ schemaName, branchIds, enabled }`, sempre incluindo o array branchIds |
 
 O cliente autenticado existente adiciona o token MRP. As respostas HTTP da integração
 são tratadas localmente para que um 401 externo não acione o logout global. Os seis
