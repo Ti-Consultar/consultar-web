@@ -1,3 +1,4 @@
+import Vp6DreMappings from "./Vp6DreMappings";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Alert, Autocomplete, Box, Button, Card, CardActionArea, CardContent, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, Stack, Switch, TextField, Typography } from "@mui/material";
@@ -133,6 +134,7 @@ function IntegrationScope({ id, name, scopeEditable }: { id: number; name: strin
   const [loading, setLoading] = useState(true);
   const [retry, setRetry] = useState(0);
   const [open, setOpen] = useState(false);
+  const [dreOpen, setDreOpen] = useState(false);
   useEffect(() => {
     const controller = new AbortController(); setLoading(true); setError("");
     vp6Api.configuration(id, controller.signal)
@@ -170,6 +172,9 @@ function IntegrationScope({ id, name, scopeEditable }: { id: number; name: strin
         </Stack>
       </Box>
     </Card>
+    <Button sx={{ mt: 2 }} variant="outlined" disabled={loading || !!error || !config?.configured} onClick={() => setDreOpen(true)}>De/Para da DRE VP6 → MRP</Button>
+    {config && !config.configured && <Alert severity="info">Configure a integração VP6 para acessar o De/Para.</Alert>}
+    {dreOpen && config && <Vp6DreMappings id={id} enabled={config.enabled} editable={editable} onClose={() => setDreOpen(false)} />}
     {open && config && <Vp6Modal config={config} name={name} editable={editable} onClose={() => setOpen(false)} onSaved={value => { setConfig(value); setOpen(false); }} />}
   </>;
 }
