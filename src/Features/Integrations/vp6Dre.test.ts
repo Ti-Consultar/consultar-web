@@ -1,11 +1,33 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupTree, mappingSources, createDreApi, issuesBySource, linkSources, mappingPayload, selectable, sourceKey } from "./vp6Dre.ts";
+import { canRemoveSavedMappings, groupTree, mappingSources, createDreApi, issuesBySource, linkSources, mappingPayload, selectable, sourceKey } from "./vp6Dre.ts";
 import type { DreNode, MappingState } from "./vp6Dre.ts";
 import type { Vp6Request } from "./vp6.ts";
 const node = (id: number, extra: Partial<DreNode> = {}): DreNode => ({ type: "CONTA", id, name: "Mesmo nome", code: "Mesmo código", children: [], referenceIds: [], ...extra });
 const saved: MappingState = { accountPlanId: 42, contextKey: "server-context", contextChanged: false, integrationEnabled: true, revision: null, versao: null, visao: null, items: [] };
 const query = { versao: 7, visao: "contabil", dataInicio: "2027-01-01", dataFim: "2027-12-01" };
+
+test("remoção de vínculos salvos permite salvar sem carregar a árvore, incluindo limpar todos", () => {
+  const items = [1, 2].map(sourceId => ({ sourceType: "SUBGRUPO", sourceId, destinationClassificationId: 801 }));
+  const state = { ...saved, items };
+  assert.equal(canRemoveSavedMappings(state, items.slice(1), query, query), true);
+  assert.equal(canRemoveSavedMappings(state, [], query, query), true);
+  assert.equal(canRemoveSavedMappings(state, items, query, query), false);
+  assert.equal(canRemoveSavedMappings(null, [], query, query), false);
+  assert.equal(canRemoveSavedMappings({ ...saved, items: [] }, [], query, query), false);
+});
+
+test("remoção não dispensa revisão de contexto, filtros, novas origens ou troca de destino", () => {
+  const items = [1, 2].map(sourceId => ({ sourceType: "SUBGRUPO", sourceId, destinationClassificationId: 801 }));
+  const state = { ...saved, items };
+  assert.equal(canRemoveSavedMappings({ ...state, contextChanged: true }, [], query, query), false);
+  for (const changed of [{ ...query, versao: 8 }, { ...query, visao: "gerencial" }, { ...query, dataInicio: "" }, { ...query, dataFim: "" }]) {
+    assert.equal(canRemoveSavedMappings(state, [], changed, query), false);
+  }
+  assert.equal(canRemoveSavedMappings(state, [{ ...items[0], sourceId: 3 }], query, query), false);
+  assert.equal(canRemoveSavedMappings(state, [{ ...items[0], sourceType: "GRUPO" }], query, query), false);
+  assert.equal(canRemoveSavedMappings(state, [{ ...items[0], destinationClassificationId: 802 }], query, query), false);
+});
 test("only groups and subgroups with IDs can be selected, including parents with children", () => {
   assert.ok(selectable(node(1, { type: "GRUPO", children: [node(2)] })));
   assert.ok(selectable(node(2, { type: "SUBGRUPO", referenceIds: [3] })));

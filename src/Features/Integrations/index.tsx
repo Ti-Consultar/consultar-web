@@ -96,7 +96,7 @@ function Vp6Modal({ config, name, editable, onClose, onSaved }: {
   const organization = organizations.find(item => item.schemaName === schema) ?? (schema ? { schemaName: schema, name: schema } : null);
   const selectedBranches = branchIds.map(id => branches.find(item => item.id === id) ?? { id, label: `Filial ${id}` });
   return <Dialog open onClose={close} fullWidth maxWidth="sm" aria-labelledby="vp6-title">
-    <DialogTitle id="vp6-title">Integração VP6</DialogTitle>
+    <DialogTitle id="vp6-title">Integração VP6 concessionárias</DialogTitle>
     <DialogContent dividers><Stack spacing={3}>
       <Box><Typography variant="inherit">Empresa ou escopo MRP</Typography><Typography>{name}</Typography></Box>
       {!editable && <Alert severity="info">Você pode consultar a configuração persistida. A edição exige permissão no escopo.</Alert>}
@@ -148,8 +148,9 @@ function IntegrationScope({ id, name, scopeEditable }: { id: number; name: strin
   }, [id, retry]);
   return <>
     <Typography sx={{ mb: 3 }}>Escopo MRP: {name}</Typography>
+    <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "repeat(2, minmax(0, 1fr))" }, gap: 3, maxWidth: 1144, alignItems: "start" }}>
     <Card variant="outlined" sx={{ width: "100%", maxWidth: 560, borderColor: "var(--neutral-200)", borderRadius: 3, boxShadow: "0 2px 8px rgba(16, 24, 40, 0.04)", overflow: "hidden" }}>
-      <CardActionArea disabled={loading || !!error || !config} onClick={() => setOpen(true)} aria-label="Abrir integração VP6">
+      <CardActionArea disabled={loading || !!error || !config} onClick={() => setOpen(true)} aria-label="Abrir integração VP6 concessionárias">
         <CardContent sx={{ p: { xs: 2.5, sm: 3 }, "&:last-child": { pb: { xs: 2.5, sm: 3 } } }}>
           <Stack direction="row" spacing={2} alignItems="flex-start">
             <Box sx={{ width: 80, height: 64, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid", borderColor: "divider", borderRadius: 2, bgcolor: "#fff", boxShadow: "0 1px 3px rgba(16, 24, 40, 0.06)" }}>
@@ -157,7 +158,7 @@ function IntegrationScope({ id, name, scopeEditable }: { id: number; name: strin
             </Box>
             <Stack spacing={1.25} sx={{ flex: 1, minWidth: 0 }}>
               <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
-                <Typography variant="h6" sx={{ fontWeight: 600, lineHeight: 1.4 }}>VP6</Typography>
+                <Typography variant="h6" sx={{ fontWeight: 600, lineHeight: 1.4 }}>VP6 concessionárias</Typography>
                 {!loading && !error && config && <Chip size="small" label={configurationStatus(config)} color={config.configured && config.complete && config.enabled ? "success" : "default"} variant="outlined" sx={{ fontSize: 12 }} />}
               </Stack>
               <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>Integra DRE orçamentária a empresa do MRP.</Typography>
@@ -168,12 +169,35 @@ function IntegrationScope({ id, name, scopeEditable }: { id: number; name: strin
       <Box sx={{ borderTop: "1px solid", borderColor: "divider", px: { xs: 2.5, sm: 3 }, py: 2 }}>
         <Stack spacing={2} alignItems="flex-start">
           {loading ? <CircularProgress size={24} aria-label="Carregando configuração" /> : error ? <Alert severity="error" sx={{ width: "100%", boxSizing: "border-box" }} action={<Button onClick={() => setRetry(n => n + 1)}>Tentar novamente</Button>}>{error}</Alert> : null}
-          <Button variant="outlined" startIcon={<SyncAltOutlinedIcon />} disabled={loading || !!error || !config} onClick={() => setOpen(true)} sx={{ borderColor: "divider", color: "text.primary", borderRadius: 2, px: 2, py: 1, textTransform: "none", fontWeight: 500, boxShadow: "0 1px 3px rgba(16, 24, 40, 0.08)", "&:hover": { borderColor: "text.secondary", bgcolor: "action.hover" } }}>{config?.configured ? "Gerenciar" : "Configurar"}</Button>
+          <Stack direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: "wrap" }}>
+            <Button variant="outlined" startIcon={<SyncAltOutlinedIcon />} disabled={loading || !!error || !config} onClick={() => setOpen(true)} sx={{ borderColor: "divider", color: "text.primary", borderRadius: 2, px: 2, py: 1, textTransform: "none", fontWeight: 500, boxShadow: "0 1px 3px rgba(16, 24, 40, 0.08)", "&:hover": { borderColor: "text.secondary", bgcolor: "action.hover" } }}>{config?.configured ? "Gerenciar" : "Configurar"}</Button>
+            {config?.configured && <Button variant="outlined" disabled={loading || !!error} onClick={() => setDreOpen(true)} sx={{ borderRadius: 2, px: 2, py: 1, textTransform: "none", fontWeight: 500 }}>De/Para</Button>}
+          </Stack>
         </Stack>
       </Box>
     </Card>
-    <Button sx={{ mt: 2 }} variant="outlined" disabled={loading || !!error || !config?.configured} onClick={() => setDreOpen(true)}>De/Para da DRE VP6 → MRP</Button>
-    {config && !config.configured && <Alert severity="info">Configure a integração VP6 para acessar o De/Para.</Alert>}
+    <Card variant="outlined" sx={{ width: "100%", maxWidth: 560, borderColor: "var(--neutral-200)", borderRadius: 3, boxShadow: "0 2px 8px rgba(16, 24, 40, 0.04)", overflow: "hidden", bgcolor: "action.disabledBackground" }}>
+      <CardActionArea disabled aria-label="Integração VP6 indisponível">
+        <CardContent sx={{ p: { xs: 2.5, sm: 3 }, "&:last-child": { pb: { xs: 2.5, sm: 3 } } }}>
+          <Stack direction="row" spacing={2} alignItems="flex-start">
+            <Box sx={{ width: 80, height: 64, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", border: "1px solid", borderColor: "divider", borderRadius: 2, bgcolor: "#fff", boxShadow: "0 1px 3px rgba(16, 24, 40, 0.06)" }}>
+              <Box component="img" src={vp6Logo} alt="VP6" sx={{ width: 64, height: 40, objectFit: "contain" }} />
+            </Box>
+            <Stack spacing={1.25} sx={{ flex: 1, minWidth: 0 }}>
+              <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} useFlexGap sx={{ flexWrap: "wrap" }}>
+                <Typography variant="h6" color="text.secondary" sx={{ fontWeight: 600, lineHeight: 1.4 }}>VP6</Typography>
+                <Chip size="small" label="Em breve" variant="outlined" sx={{ fontSize: 12 }} />
+              </Stack>
+              <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>Integração ainda não disponível.</Typography>
+            </Stack>
+          </Stack>
+        </CardContent>
+      </CardActionArea>
+      <Box sx={{ borderTop: "1px solid", borderColor: "divider", px: { xs: 2.5, sm: 3 }, py: 2 }}>
+        <Button variant="outlined" startIcon={<SyncAltOutlinedIcon />} disabled sx={{ borderRadius: 2, px: 2, py: 1, textTransform: "none", fontWeight: 500 }}>Configurar</Button>
+      </Box>
+    </Card>
+    </Box>
     {dreOpen && config && <Vp6DreMappings id={id} enabled={config.enabled} editable={editable} onClose={() => setDreOpen(false)} />}
     {open && config && <Vp6Modal config={config} name={name} editable={editable} onClose={() => setOpen(false)} onSaved={value => { setConfig(value); setOpen(false); }} />}
   </>;

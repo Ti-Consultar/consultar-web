@@ -14,6 +14,16 @@ export class Vp6HttpError extends Error {
   constructor(message: string, status: number, issues: Issue[] = []) { super(message); this.status = status; this.issues = issues; }
 }
 export const sourceKey = (item: { sourceType: string; sourceId: number }) => `${item.sourceType}:${item.sourceId}`;
+
+// Removing persisted links does not require fetching the external source tree.
+// New links, reassignment and context/query changes still require that review.
+export function canRemoveSavedMappings(saved: MappingState | null, items: Mapping[], query: Query, baseline: Query): boolean {
+  if (!saved || saved.contextChanged || items.length >= saved.items.length) return false;
+  if (query.versao !== baseline.versao || query.visao !== baseline.visao ||
+    query.dataInicio !== baseline.dataInicio || query.dataFim !== baseline.dataFim) return false;
+  const originals = new Map(saved.items.map(item => [sourceKey(item), item.destinationClassificationId]));
+  return items.every(item => originals.get(sourceKey(item)) === item.destinationClassificationId);
+}
 export const isMappingType = (type: string) => type === "GRUPO" || type === "SUBGRUPO";
 export const selectable = (node: DreNode) => isMappingType(node.type) && node.id != null;
 // Preserve the server hierarchy: subgroups never become independent root options.
