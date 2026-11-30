@@ -2,6 +2,9 @@ import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import RemoveIcon from "@mui/icons-material/Remove";
 import {
+  Alert,
+  Button,
+  LinearProgress,
   Box,
   Dialog,
   DialogContent,
@@ -27,9 +30,9 @@ import {
 import { useValueDisplay } from "../../../contexts/ValueDisplayContext";
 import {
   DreV2Data,
+  DreV2Source,
   DreV2DetailItem,
   DreV2Period,
-  DreV2PeriodColumn,
   DreV2Row,
 } from "../../../types/dreV2";
 import {
@@ -43,12 +46,18 @@ import {
   getFinancialValueCellSx,
   useFinancialTableHover,
 } from "../financialTableStyles";
+import { canShowDreDetails, mergeDreDetails } from "./source";
+import { useDreDetails } from "./useDreDetails";
 import { getDreClassificationExpansionCodes } from "./expansion";
 
-const HIDDEN_PERIODS_STORAGE_KEY = "dreV2Table.hiddenPeriods";
+import { getPeriodColumns, HIDDEN_PERIODS_STORAGE_KEY } from "./columns";
 
 interface DreV2TableProps {
   data: DreV2Data;
+  source?: DreV2Source;
+  accountPlanId?: number;
+  year?: number;
+  queryKey?: string;
   showBudgetColumns?: boolean;
   metricNature?: Record<string, "receita" | "despesa">;
   isExpandedView?: boolean;
@@ -107,18 +116,6 @@ const getRowPresentation = (row: DreV2Row): RowPresentation => {
   };
 };
 
-const getPeriodColumns = (
-  period: DreV2Period,
-  showBudgetColumns: boolean,
-): DreV2PeriodColumn[] => {
-  const columns = sortByDisplayOrder(period.columns ?? []);
-  if (showBudgetColumns) return columns;
-
-  const primaryKey = period.type === "rolling" ? "rolling" : "realizado";
-  const primaryColumn = columns.find((column) => column.key === primaryKey);
-  return primaryColumn ? [primaryColumn] : columns.slice(0, 1);
-};
-
 const getDetailKey = (detail: DreV2DetailItem) =>
   `${detail.name}:${detail.costCenter ?? ""}`;
 
@@ -126,11 +123,13 @@ const getDetailRows = (
   row: DreV2Row,
   periods: DreV2Period[],
   showBudgetColumns: boolean,
+  source: DreV2Source,
 ): DreV2DetailViewRow[] => {
   const detailRows = new Map<string, DreV2DetailViewRow>();
 
   periods.forEach((period) => {
     getPeriodColumns(period, showBudgetColumns).forEach((column) => {
+      if (!canShowDreDetails(source, column.key, row.details.available)) return;
       const details = row.details.data?.[column.key]?.[period.key] ?? [];
       details.forEach((detail) => {
         const key = getDetailKey(detail);
@@ -226,6 +225,10 @@ const getVisibleRows = (
 
 export const DreV2Table = ({
   data,
+  source = "mrp",
+  accountPlanId,
+  year,
+  queryKey = "",
   showBudgetColumns = false,
   metricNature,
   isExpandedView = false,
@@ -261,6 +264,7 @@ export const DreV2Table = ({
         getPeriodColumns(period, showBudgetColumns).length > 0,
     );
   }, [hiddenMonthKeys, periods, showBudgetColumns]);
+  const remoteDetails = useDreDetails(data.rows, visiblePeriods, expandedRows, showBudgetColumns, source, accountPlanId, year, queryKey);
   const dataPeriodKeys = useMemo(() => {
     return periods.map((period) => period.key);
   }, [periods]);
@@ -277,7 +281,8 @@ export const DreV2Table = ({
     classificationExpansionCodes.every((code) => expandedRows.has(code));
 
   useEffect(() => {
-    setExpandedRows(new Set());
+    // Keep compatible hierarchy expansion when the origin or year changes.
+    if (data.rows.length) setExpandedRows(current => new Set([...current].filter(code => data.rows.some(row => row.code === code))));
   }, [data.rows]);
 
   const isEmpty = periods.length === 0 || visibleRows.length === 0;
@@ -364,6 +369,8 @@ export const DreV2Table = ({
 
   return (
     <>
+      {remoteDetails.loading && <LinearProgress aria-label="Carregando lançamentos da DRE" />}
+      {remoteDetails.error && <Alert severity="error" action={<Button onClick={remoteDetails.retry}>Tentar novamente</Button>}>{remoteDetails.error}</Alert>}
       <MonthTableControls
         monthOptions={monthOptions}
         hiddenMonthKeys={hiddenMonthKeys}
@@ -502,13 +509,16 @@ export const DreV2Table = ({
                 const hasChildren =
                   (childrenByParent.get(row.code)?.length ?? 0) > 0;
                 const detailRows = getDetailRows(
-                  row,
+                  { ...row, details: { ...row.details, data: mergeDreDetails(row.details.data, remoteDetails.rows[row.code]) } },
                   periods,
                   showBudgetColumns,
+                  source,
                 );
                 const hasDetails = detailRows.length > 0;
+                const hasRemoteDetails = visiblePeriods.some(period => getPeriodColumns(period, showBudgetColumns).some(column =>
+                  canShowDreDetails(source, column.key, row.details.available) && (row.details.counts?.[column.key]?.[period.key] ?? 0) > 0));
                 const canExpand =
-                  (row.expandable && hasChildren) || hasDetails;
+                  (row.expandable && hasChildren) || hasDetails || hasRemoteDetails;
                 const isExpanded = canExpand && expandedRows.has(row.code);
 
                 return (
@@ -785,6 +795,10 @@ export const DreV2Table = ({
           <DialogContent sx={{ p: 2.5, pt: 1 }}>
             <DreV2Table
               data={data}
+              source={source}
+              accountPlanId={accountPlanId}
+              year={year}
+              queryKey={queryKey}
               showBudgetColumns={showBudgetColumns}
               metricNature={metricNature}
               isExpandedView

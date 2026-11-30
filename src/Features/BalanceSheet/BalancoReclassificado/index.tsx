@@ -1,5 +1,7 @@
 import {
   Alert,
+  Button,
+  LinearProgress,
   Box,
   Paper,
   Tab,
@@ -11,7 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useLocation, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { MainTemplate } from "../../../components/AppLayout";
 import { ExportButton } from "../../../components/Button/ExportButton";
@@ -23,10 +25,12 @@ import YearPicker from "../../../components/Inputs/YearPicker";
 import { useLoading } from "../../../contexts/LoadingProvider";
 import { useYear } from "../../../contexts/YearContext";
 import { getDropdownNavigation } from "../../../services/apis/routes/companies.service";
-import { getDreV2 } from "../../../services/apis/routes/dreV2.service";
+import { useDreSource } from "../DreV2/useDreSource";
+import { DreSourceFilter, DreSourceStatus } from "../DreV2/SourceControls";
+import { HIDDEN_PERIODS_STORAGE_KEY } from "../DreV2/columns";
+import { buildDreExport } from "../DreV2/export";
 import { getReclassifiedBalanceSheetV2 } from "../../../services/apis/routes/reclassifiedBalanceSheetV2.service";
 import type { CompanyResponse } from "../../../types/companyDropdown";
-import type { DreV2Data } from "../../../types/dreV2";
 import type {
   ReclassifiedBalanceSheetData,
   ReclassifiedBalanceSheetRow,
@@ -46,28 +50,23 @@ import {
 } from "./reclassifiedBalanceSheet.utils";
 import { Container, MainContainer, Title } from "./styles";
 
-const EMPTY_DRE_V2_DATA: DreV2Data = {
-  periods: [],
-  scenarios: [],
-  rows: [],
-};
-
 interface FinancialExportRow {
   name: string;
-  values: Record<string, number | string | undefined>;
+  values: Record<string, number | string | null | undefined>;
 }
 
 const BalancoReclassificado = () => {
   useBreadcrumb("financial-statements");
 
-  const [tabValue, setTabValue] = useState<number>(1);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabValue = searchParams.get("tab") === "dre" ? 3 : 1;
+  const location = useLocation();
   const { year, setYear } = useYear();
   const { setLoading } = useLoading();
   const [reclassifiedData, setReclassifiedData] =
     useState<ReclassifiedBalanceSheetData>(
       EMPTY_RECLASSIFIED_BALANCE_SHEET_DATA,
     );
-  const [dreV2Data, setDreV2Data] = useState<DreV2Data>(EMPTY_DRE_V2_DATA);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [exportOpen, setExportMenuOpen] = useState(false);
   const [showBudgetColumns, setShowBudgetColumns] = useState(false);
@@ -81,11 +80,15 @@ const BalancoReclassificado = () => {
   }>();
   const navigate = useNavigate();
   const { exportPDF, exportCSV, exportExcel, exportPPTX } = useExportUtils();
-  const { accountPlanId, entityName } = useAccountPlanId({
+  const { accountPlanId: resolvedPlanId, entityName, accountPlanContextKey } = useAccountPlanId({
     groupId,
     companyId: companyid,
     subCompanyId,
   });
+  const scopeKey = `g:${groupId || 0}-c:${companyid || 0}-s:${subCompanyId || 0}`;
+  const accountPlanId = accountPlanContextKey === scopeKey ? resolvedPlanId : null;
+  const dre = useDreSource(accountPlanId, year, tabValue === 3);
+  const dreV2Data = dre.data;
   const requestSequence = useRef(0);
   const setLoadingRef = useRef(setLoading);
 
@@ -135,10 +138,10 @@ const BalancoReclassificado = () => {
   }, [groupId]);
 
   useEffect(() => {
+    if (tabValue === 3) return;
     if (!accountPlanId) {
       setLoadError(null);
       setReclassifiedData(EMPTY_RECLASSIFIED_BALANCE_SHEET_DATA);
-      setDreV2Data(EMPTY_DRE_V2_DATA);
       return;
     }
 
@@ -147,23 +150,12 @@ const BalancoReclassificado = () => {
       setLoadError(null);
       setLoadingRef.current(
         true,
-        tabValue === 3 ? "Buscando DRE" : "Buscando Balanço Contábil",
+        "Buscando Balanço Contábil",
       );
 
-      if (tabValue === 3) {
-        setDreV2Data(EMPTY_DRE_V2_DATA);
-      } else {
-        setReclassifiedData(EMPTY_RECLASSIFIED_BALANCE_SHEET_DATA);
-      }
+      setReclassifiedData(EMPTY_RECLASSIFIED_BALANCE_SHEET_DATA);
 
       try {
-        if (tabValue === 3) {
-          const response = await getDreV2(accountPlanId, year);
-          if (requestSequence.current !== currentRequest) return;
-          setDreV2Data(response.data ?? EMPTY_DRE_V2_DATA);
-          return;
-        }
-
         const response = await getReclassifiedBalanceSheetV2({
           accountPlanId,
           year,
@@ -204,23 +196,12 @@ const BalancoReclassificado = () => {
   ]);
 
   const buildDreV2ExportData = () => {
-    const exportPeriods = sortByDisplayOrder(dreV2Data.periods);
-    const columns = [
-      {
-        label: "Conta / Classificação",
-        accessor: (row: FinancialExportRow) => row.name,
-      },
-      ...exportPeriods.map((period) => ({
-        label: period.label,
-        accessor: (row: FinancialExportRow) =>
-          row.values[period.key] ?? "-",
-      })),
-    ];
-    const rows = sortByDisplayOrder(dreV2Data.rows).map((row) => ({
-      name: `${"   ".repeat(row.level)}${row.name}`,
-      values: row.values.realizado ?? {},
-    }));
-    return { columns, rows };
+    let hiddenPeriods: string[] = [];
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(HIDDEN_PERIODS_STORAGE_KEY) ?? "[]");
+      if (Array.isArray(saved)) hiddenPeriods = saved.filter((key): key is string => typeof key === "string");
+    } catch { /* Use all periods when the saved visual filter is invalid. */ }
+    return buildDreExport(dreV2Data, showBudgetColumns, hiddenPeriods);
   };
 
   const buildReclassifiedExportData = () => {
@@ -282,7 +263,7 @@ const BalancoReclassificado = () => {
       tabValue === 3
         ? buildDreV2ExportData()
         : buildReclassifiedExportData();
-    const fileName = `demonstracoes-${entityName}-${year}`;
+    const fileName = `demonstracoes-${entityName}-${year}${tabValue === 3 ? `-${dre.source}` : ""}`;
     switch (format) {
       case "PDF":
         exportPDF(rows, columns, fileName, "landscape");
@@ -320,7 +301,11 @@ const BalancoReclassificado = () => {
           >
             <Tabs
               value={tabValue}
-              onChange={(_event, value: number) => setTabValue(value)}
+              onChange={(_event, value: number) => setSearchParams(previous => {
+                const next = new URLSearchParams(previous);
+                if (value === 3) next.set("tab", "dre"); else next.delete("tab");
+                return next;
+              }, { replace: true })}
               aria-label="Abas de demonstrações contábeis"
               textColor="primary"
               indicatorColor="primary"
@@ -354,14 +339,14 @@ const BalancoReclassificado = () => {
                     selectedId={selectedId}
                     onChange={({ id, type, parentId }) => {
                       if (type === "group")
-                        return navigate(`/grupos/${id}/demonstracoes-contabeis`);
+                        return navigate(`/grupos/${id}/demonstracoes-contabeis${tabValue === 3 ? "?tab=dre" : ""}`);
                       if (type === "filial")
                         return navigate(
-                          `/grupos/${groupId}/empresas/${id}/demonstracoes-contabeis`,
+                          `/grupos/${groupId}/empresas/${id}/demonstracoes-contabeis${tabValue === 3 ? "?tab=dre" : ""}`,
                         );
                       if (type === "sub")
                         return navigate(
-                          `/grupos/${groupId}/empresas/${parentId ?? companyid}/filiais/${id}/demonstracoes-contabeis`,
+                          `/grupos/${groupId}/empresas/${parentId ?? companyid}/filiais/${id}/demonstracoes-contabeis${tabValue === 3 ? "?tab=dre" : ""}`,
                         );
                     }}
                   />
@@ -369,18 +354,25 @@ const BalancoReclassificado = () => {
               )}
               <YearPicker year={year} onChange={setYear} />
               <TableValueVisualization />
+              {tabValue === 3 && (dre.enabled || dre.source !== "mrp") && <DreSourceFilter source={dre.source} onChange={dre.setSource} />}
               <ExportButton onClick={() => setExportMenuOpen(true)} />
             </Box>
+            <Box display="flex" flexDirection="column" alignItems="flex-end" gap={1}>
             <BudgetToggleButton
               showBudgetColumns={showBudgetColumns}
               setShowBudgetColumns={setShowBudgetColumns}
             />
+            {tabValue === 3 && <DreSourceStatus {...dre}
+              onVerify={() => navigate(location.pathname.replace(/demonstracoes-contabeis\/?$/, "integracoes"))}
+              onRetry={dre.retry} />}
+            </Box>
           </Box>
 
           <Container>
-            {loadError ? (
-              <Alert severity="error" sx={{ width: "100%" }}>
-                {loadError}
+            {tabValue === 3 && dre.loading && <LinearProgress aria-label="Carregando DRE" sx={{ width: "100%" }} />}
+            {(tabValue === 3 ? dre.error : loadError) ? (
+              <Alert severity="error" sx={{ width: "100%" }} action={tabValue === 3 ? <Button onClick={dre.retry}>Tentar novamente</Button> : undefined}>
+                {tabValue === 3 ? dre.error : loadError}
               </Alert>
             ) : !accountPlanId ? (
               <Alert severity="warning" sx={{ width: "100%" }}>
@@ -389,6 +381,10 @@ const BalancoReclassificado = () => {
             ) : tabValue === 3 ? (
               <DreV2Table
                 data={dreV2Data}
+                source={dre.source}
+                accountPlanId={accountPlanId}
+                year={year}
+                queryKey={dre.key}
                 showBudgetColumns={showBudgetColumns}
                 metricNature={metricNature}
               />

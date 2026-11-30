@@ -1,17 +1,8 @@
+import { createDreQueryApi } from "../../../Features/BalanceSheet/DreV2/api";
 import { env } from "../../../config/env";
-import { DreV2Response } from "../../../types/dreV2";
 import { axiosInstanceWithToken } from "../config";
 
-const URL = env.api.mrp;
+const api = createDreQueryApi((path, options) => axiosInstanceWithToken.get(`${env.api.mrp}${path}`, options));
 
-export const getDreV2 = async (
-  accountPlanId: number,
-  year: number,
-): Promise<DreV2Response> => {
-  const response = await axiosInstanceWithToken.get<DreV2Response>(
-    `${URL}/api/v2/dre`,
-    { params: { accountPlanId, year } },
-  );
-
-  return response.data;
-};
+export const getDreV2 = api.query;
+export const getDreV2Details = api.details;

@@ -70,6 +70,7 @@ const MrpHome = lazy(() => import("../../Features/Home"));
 
 /* Parâmetros */
 const Params = lazy(() => import("../../Features/Params"));
+const Integrations = lazy(() => import("../../Features/Integrations"));
 
 /* Fluxo de Caixa */
 const CashFlow = lazy(() => import("../../Features/CashFlow"));
@@ -230,6 +231,10 @@ export const AppRoutes = () => {
         {/* Parâmetros */}
         {withScopes("parametros").map((path) => (
           <Route key={path} path={path} element={<Params />} />
+        ))}
+
+        {withScopes("integracoes").map((path) => (
+          <Route key={path} path={path} element={<Integrations />} />
         ))}
 
         {/* Fluxo de Caixa */}

@@ -306,7 +306,7 @@ const BalanceSheetData = () => {
   return (
     <MainTemplate>
       <ViewerContainer>
-        <ViewerHeader>
+        <ViewerHeader> 
           <Tooltip title="Voltar à listagem">
             <IconButton size="small" onClick={handleBack} aria-label="Voltar">
               <ArrowBackRoundedIcon />

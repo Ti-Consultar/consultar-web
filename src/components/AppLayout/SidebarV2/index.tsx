@@ -31,6 +31,9 @@ import BalanceFileFilled from "../../../assets/icons/sidebarv2/mrp-file-filled.s
 import ClassificationIcon from "../../../assets/icons/sidebarv2/mrp-link.svg";
 import ClassificationIconFilled from "../../../assets/icons/sidebarv2/mrp-link-filled.svg";
 
+import PuzzleIcon from "../../../assets/icons/sidebarv2/puzzle.svg";
+import PuzzleIconFilled from "../../../assets/icons/sidebarv2/puzzle-filled.png";
+
 import FluxoIcon from "../../../assets/icons/sidebarv2/mrp-cashflow.svg";
 import FluxoIconFilled from "../../../assets/icons/sidebarv2/mrp-cashflow-filled.svg";
 
@@ -342,10 +345,18 @@ export const Sidebar = () => {
       ? [
           {
             title: "Administração",
-            allowedRoles: ["Admin", "Desenvolvedor", "Gestor"] as Role[],
             items: [
               {
+                title: "Integrações",
+                  icon: {
+                  default: PuzzleIcon,
+                  filled: PuzzleIconFilled,
+                },
+                path: buildNestedUrl(params, "integracoes"),
+              },
+              {
                 title: "Classificação",
+                allowedRoles: ["Admin", "Desenvolvedor", "Gestor"] as Role[],
                 icon: {
                   default: ClassificationIcon,
                   filled: ClassificationIconFilled,
@@ -354,6 +365,7 @@ export const Sidebar = () => {
               },
               {
                 title: "Parametrização",
+                allowedRoles: ["Admin", "Desenvolvedor", "Gestor"] as Role[],
                 icon: { default: ParamsIcon, filled: ParamsIconFilled },
                 path: buildNestedUrl(params, "parametros"),
               },

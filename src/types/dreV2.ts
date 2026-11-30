@@ -1,4 +1,5 @@
 export type DreV2PeriodType = "month" | "accumulated" | "rolling";
+export type DreV2Source = "mrp" | "vp6-budget" | "vp6-full";
 
 export interface DreV2PeriodColumn {
   key: string;
@@ -38,7 +39,7 @@ export interface DreV2RowSource {
   sourceParentTotalizerId: number | null;
 }
 
-export type DreV2PeriodValues = Record<string, number>;
+export type DreV2PeriodValues = Record<string, number | null>;
 export type DreV2ScenarioValues = Record<string, DreV2PeriodValues>;
 
 export interface DreV2DetailItem {
